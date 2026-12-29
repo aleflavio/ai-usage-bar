@@ -1,29 +1,63 @@
 # AI Usage Bar
 
-App nativo de barra de menus para macOS (`SwiftPM + build.sh`, sem projeto Xcode) que mostra o uso do **Claude Code** e do **Antigravity / Gemini** usando somente leitura local.
+App nativo de barra de menus para macOS que acompanha em tempo real o uso de **Claude Code** e **Antigravity / Gemini** em um só lugar — feito em Swift/SwiftUI puro (`SwiftPM + build.sh`, sem projeto Xcode e sem dependências externas).
 
-## O que ele lê
-- **Claude Code** *(quota oficial OAuth + detalhes locais)*:
-  - Quota oficial de **5 horas** e **semanal** via `https://api.anthropic.com/api/oauth/usage`, lendo o `accessToken` existente do Keychain (`Claude Code-credentials`) **apenas em memória** (nunca salvo em disco nem logado), com cache de 5 minutos.
-  - Se o OAuth estiver indisponível, faz fallback automático para estimativa local por custo USD usando `~/.claude/projects/**/*.jsonl` (com ajuste automático `2x` da promoção Holiday 2026 até 03/01/2027 21h BRT).
-  - Detalhes locais: Hoje, 7 dias, mensagens 5h, gráfico 7d e top modelos (deduplicados por `requestId` + `message.id`).
-- **Antigravity / Gemini** *(quota oficial + tokens locais)*:
-  - Quota oficial de 5h e semanal via `agy -p "/usage" --output-format json` (com cache de 5 minutos entre consultas automáticas).
-  - Contagem local de tokens em `~/.gemini/{antigravity-cli,antigravity,antigravity-ide}/brain/*/.system_generated/logs/transcript.jsonl`.
+![macOS 14+](https://img.shields.io/badge/macOS-14%2B-black) ![SwiftPM](https://img.shields.io/badge/SwiftPM-zero%20deps-orange)
 
-Nenhum arquivo de credencial (`.env`, `oauth_creds.json`, `google_accounts.json`) nem o texto de prompts/respostas é lido ou armazenado.
+## O que ele mostra
+- **Na barra de menus:** `C X% · G Y%` (ou só o ícone, configurável no rodapé) com indicador visual que muda de cor conforme o maior uso (verde `< 70%`, âmbar `70–89%`, vermelho `≥ 90%`).
+- **Claude Code:**
+  - **Quota oficial (OAuth):** barras de **5 horas** e **semanal**, contagem regressiva até o reset e breakdown por superfície (`Claude Code`, `Chats`, `Cowork`, etc.).
+  - **Fallback local automático:** se o OAuth não estiver disponível, estima o uso da janela de 5h por custo equivalente em USD a partir dos logs locais (com seletor de plano `Pro`, `Max 5x`, `Max 20x` ou `Custom`).
+  - **Promoção Holiday 2026:** aplica automaticamente o multiplicador `2x` no modo de fallback entre **21/12/2026 11:00 PT** e **03/01/2027 16:00 PT** (`21:00 BRT`).
+  - **Detalhes locais:** totais de Hoje, 7 dias, mensagens na janela de 5h, mini gráfico de 7 dias e top modelos.
+- **Antigravity / Gemini:**
+  - **Quota oficial:** barras de **5 horas** e **semanal** do Gemini (e modelos de terceiros via Antigravity quando houver uso) com contagem regressiva até o reset.
+  - **Tokens locais:** contagem de tokens em 5h, hoje, 7 dias e top modelos.
 
-## Compilar e verificar
+## Como os dados são lidos
+| Fonte | O que é usado | Cache / Frequência |
+|---|---|---|
+| **Claude OAuth** | `GET https://api.anthropic.com/api/oauth/usage` usando o `accessToken` já salvo pelo Claude Code no Keychain (`Claude Code-credentials`) | 5 min (ou imediato no botão Atualizar) |
+| **Claude logs locais** | Apenas `timestamp`, `model` e `usage` de `~/.claude/projects/**/*.jsonl` (deduplicados por `requestId` + `message.id`) | 30s / 1m / 5m (configurável) |
+| **Antigravity quota** | `agy -p "/usage" --output-format json` | 5 min (ou imediato no botão Atualizar) |
+| **Antigravity logs locais** | Apenas `created_at`, `model` e contadores de tokens de `~/.gemini/{antigravity-cli,antigravity,antigravity-ide}/brain/*/.system_generated/logs/transcript.jsonl` | 30s / 1m / 5m (configurável) |
+
+## Privacidade e segurança
+- O token OAuth do Claude é lido do Keychain **apenas em memória** para consultar o endpoint de uso; nunca é gravado em disco, cacheado em arquivo ou impresso em log.
+- O app não lê `.env`, `oauth_creds.json`, `google_accounts.json` nem o texto de prompts ou respostas.
+- Não envia telemetria nem usa servidores de terceiros.
+
+## Requisitos
+- **macOS 14 (Sonoma) ou superior**
+- **Swift 5.10+** (Command Line Tools do Xcode)
+- Para **Claude OAuth:** ter feito login no Claude Code no macOS (entrada `Claude Code-credentials` no Keychain). Sem isso, o app ainda funciona usando o modo local.
+- Para **Antigravity / Gemini:** ter o CLI `agy` instalado e autenticado (procurado em `~/.local/bin/agy`, `/opt/homebrew/bin/agy` ou `/usr/local/bin/agy`).
+
+## Compilar, testar e instalar
 ```bash
-chmod +x build.sh
+git clone https://github.com/aleflavio/ai-usage-bar.git
+cd ai-usage-bar
+
+# Compilar e rodar selftest offline (usa pasta temporária)
 ./build.sh
 ./build/AIUsageBar.app/Contents/MacOS/AIUsageBar --selftest
-```
 
-## Instalar e abrir
-```bash
+# Instalar em ~/Applications e abrir
 ./build.sh --install
 open ~/Applications/AIUsageBar.app
 ```
 
-> Nota: o limite da janela de 5h do Claude Code é configurável no próprio popover (`Pro`, `Max 5x`, `Max 20x` ou `Custom`), pois o valor exato varia conforme o plano e não é exposto nos arquivos JSONL locais.
+> Na primeira execução, o macOS pode pedir permissão para ler `Claude Code-credentials` no Keychain — basta clicar em **Permitir Sempre**.
+> Se você não tiver uma identidade `"Apple Development"` configurada, o `build.sh` faz assinatura ad-hoc automaticamente (nesse caso o macOS pode voltar a pedir permissão do Keychain a cada rebuild).
+
+## Restrições e limitações conhecidas
+- **Só macOS:** usa `SwiftUI MenuBarExtra`, `AppKit` e `Keychain` (`/usr/bin/security`). Não é um widget de área de trabalho (WidgetKit), e sim um app de barra de menus (`LSUIElement = true`).
+- **Endpoint não documentado da Anthropic:** a consulta `api.anthropic.com/api/oauth/usage` é o mesmo endpoint interno usado por clientes do Claude Code; se a Anthropic alterar o formato ou o header `anthropic-beta`, o app cai automaticamente no modo de estimativa local até ser atualizado.
+- **Estimativa local é aproximada:** quando o OAuth não está disponível, os limites de custo USD (`Pro $18`, `Max 5x $35`, `Max 20x $140` por janela de 5h) são referências comunitárias (inspiradas no [Claude-Code-Usage-Monitor](https://github.com/Maciek-roboblog/Claude-Code-Usage-Monitor)) e podem divergir do percentual oficial da conta.
+- **Preços de referência estáticos:** o cálculo de custo equivalente em USD usa tabelas aproximadas por família de modelo (`Opus`, `Sonnet`, `Haiku`).
+- **Janela de leitura local:** para manter o consumo de CPU baixo, os parsers ignoram arquivos JSONL modificados há mais de 8 dias.
+- **Apenas em português (BR):** a interface atualmente está em pt-BR.
+
+## Créditos e inspiração
+- Inspirado no [Claude-Code-Usage-Monitor](https://github.com/Maciek-roboblog/Claude-Code-Usage-Monitor) para a lógica de blocos de 5h, deduplicação de streaming e limites de referência.
