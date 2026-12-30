@@ -2,6 +2,8 @@
 
 App nativo de barra de menus para macOS que acompanha em tempo real o uso de **Claude Code** e **Antigravity / Gemini** em um só lugar — feito em Swift/SwiftUI puro (`SwiftPM + build.sh`, sem projeto Xcode e sem dependências externas).
 
+É uma ideia simples, mas que saiu da necessidade de ter um comparativo e relação performance X custo entre os dois modelos que tenho utilizado frequentemente, principal em tarefas similares.
+
 ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-black) ![SwiftPM](https://img.shields.io/badge/SwiftPM-zero%20deps-orange)
 
 ## O que ele mostra
