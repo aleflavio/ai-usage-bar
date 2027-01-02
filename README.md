@@ -11,7 +11,12 @@ App nativo de barra de menus para macOS que acompanha em tempo real o uso de **C
 ![macOS 14+](https://img.shields.io/badge/macOS-14%2B-black) ![SwiftPM](https://img.shields.io/badge/SwiftPM-zero%20deps-orange) ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
 
 ## O que ele mostra
-- **Na barra de menus:** `C X% · G Y%` (ou só o ícone, configurável no rodapé) com indicador visual que muda de cor conforme o maior uso (verde `< 70%`, âmbar `70–89%`, vermelho `≥ 90%`).
+- **Na barra de menus:** `C X% · G Y%` (ou só o ícone, configurável no rodapé) com indicador visual que muda de cor conforme o maior uso (verde `< 70%`, âmbar `70–89%`, vermelho `≥ 90%`). Quando ativados e com quota disponível, entram também os provedores opcionais:
+  - `C` — Claude Code
+  - `G` — Antigravity / Gemini
+  - `X` — Codex CLI (quando houver `rate_limits`)
+  - `CP` — GitHub Copilot (quando houver quota não-ilimitada)
+  - Llama / Ollama não aparece na barra de menus por ser local (sem percentual de quota); fica apenas no popover.
 - **Claude Code:**
   - **Quota oficial (OAuth):** barras de **5 horas** e **semanal**, contagem regressiva até o reset e breakdown por superfície (`Claude Code`, `Chats`, `Cowork`, etc.).
   - **Fallback local automático:** se o OAuth não estiver disponível, estima o uso da janela de 5h por custo equivalente em USD a partir dos logs locais (com seletor de plano `Pro`, `Max 5x`, `Max 20x` ou `Custom`).
