@@ -8,7 +8,7 @@ App nativo de barra de menus para macOS que acompanha em tempo real o uso de **C
 
 É uma ideia simples, mas que saiu da necessidade de ter um comparativo e relação performance X custo entre os dois modelos que tenho utilizado frequentemente, principal em tarefas similares.
 
-![macOS 14+](https://img.shields.io/badge/macOS-14%2B-black) ![SwiftPM](https://img.shields.io/badge/SwiftPM-zero%20deps-orange)
+![macOS 14+](https://img.shields.io/badge/macOS-14%2B-black) ![SwiftPM](https://img.shields.io/badge/SwiftPM-zero%20deps-orange) ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
 
 ## O que ele mostra
 - **Na barra de menus:** `C X% · G Y%` (ou só o ícone, configurável no rodapé) com indicador visual que muda de cor conforme o maior uso (verde `< 70%`, âmbar `70–89%`, vermelho `≥ 90%`).
@@ -67,3 +67,6 @@ open ~/Applications/AIUsageBar.app
 
 ## Créditos e inspiração
 - Inspirado no [Claude-Code-Usage-Monitor](https://github.com/Maciek-roboblog/Claude-Code-Usage-Monitor) para a lógica de blocos de 5h, deduplicação de streaming e limites de referência.
+
+## Licença
+Distribuído sob a licença [MIT](LICENSE).
