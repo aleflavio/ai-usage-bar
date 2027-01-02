@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="Resources/AppIcon.png" width="112" alt="AI Usage Bar icon" />
+</p>
+
 # AI Usage Bar
 
 App nativo de barra de menus para macOS que acompanha em tempo real o uso de **Claude Code** e **Antigravity / Gemini** em um só lugar — feito em Swift/SwiftUI puro (`SwiftPM + build.sh`, sem projeto Xcode e sem dependências externas).
