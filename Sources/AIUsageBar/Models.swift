@@ -1,5 +1,42 @@
 import Foundation
 
+enum ProviderID: String, CaseIterable, Identifiable {
+    case claude
+    case antigravity
+    case codex
+    case ollama
+    case copilot
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .claude: return "Claude Code"
+        case .antigravity: return "Antigravity / Gemini"
+        case .codex: return "Codex CLI"
+        case .ollama: return "Llama (Ollama)"
+        case .copilot: return "GitHub Copilot"
+        }
+    }
+
+    var shortCode: String {
+        switch self {
+        case .claude: return "C"
+        case .antigravity: return "G"
+        case .codex: return "X"
+        case .ollama: return "L"
+        case .copilot: return "CP"
+        }
+    }
+
+    var isOptional: Bool {
+        switch self {
+        case .claude, .antigravity: return false
+        case .codex, .ollama, .copilot: return true
+        }
+    }
+}
+
 enum ClaudePlan: String, CaseIterable, Identifiable {
     case pro
     case max5
@@ -217,6 +254,88 @@ struct AntigravityUsageSnapshot: Equatable {
 
     var thirdPartyBuckets: [AntigravityQuotaBucket] {
         buckets.filter { !$0.groupName.lowercased().contains("gemini") }
+    }
+}
+
+struct CodexRateLimitWindow: Equatable {
+    let label: String
+    let usedPercent: Double
+    let resetAt: Date?
+
+    var usedFraction: Double {
+        min(max(usedPercent / 100.0, 0), 1.0)
+    }
+
+    var usedPercentInt: Int {
+        Int(usedPercent.rounded())
+    }
+}
+
+struct CodexUsageSnapshot: Equatable {
+    var isDetected: Bool = false
+    var fiveHourTokens: TokenTotals = TokenTotals()
+    var todayTokens: TokenTotals = TokenTotals()
+    var weekTokens: TokenTotals = TokenTotals()
+    var primaryLimit: CodexRateLimitWindow?
+    var secondaryLimit: CodexRateLimitWindow?
+    var lastModelContextWindow: Int?
+    var filesScanned: Int = 0
+    var errorMessage: String?
+}
+
+struct OllamaRunningModel: Identifiable, Equatable {
+    let name: String
+    let sizeBytes: Int64
+    let vramBytes: Int64
+    let expiresAt: Date?
+
+    var id: String { name }
+
+    var sizeGB: Double {
+        Double(max(vramBytes, sizeBytes)) / 1_073_741_824.0
+    }
+}
+
+struct OllamaUsageSnapshot: Equatable {
+    var isBinaryInstalled: Bool = false
+    var isServerOnline: Bool = false
+    var installedModels: [String] = []
+    var runningModels: [OllamaRunningModel] = []
+    var promptTokensTotal: Int?
+    var completionTokensTotal: Int?
+    var requestsRunning: Int?
+    var fetchedAt: Date?
+    var errorMessage: String?
+}
+
+struct CopilotQuotaWindow: Identifiable, Equatable {
+    let id: String
+    let displayName: String
+    let usedPercent: Double
+    let entitlement: Int?
+    let remaining: Int?
+    let unlimited: Bool
+    let resetAt: Date?
+
+    var usedFraction: Double {
+        min(max(usedPercent / 100.0, 0), 1.0)
+    }
+
+    var usedPercentInt: Int {
+        Int(usedPercent.rounded())
+    }
+}
+
+struct CopilotUsageSnapshot: Equatable {
+    var isCLIAvailable: Bool = false
+    var plan: String?
+    var quotas: [CopilotQuotaWindow] = []
+    var fetchedAt: Date?
+    var errorMessage: String?
+
+    var primaryQuota: CopilotQuotaWindow? {
+        quotas.first { $0.id == "premium_interactions" && !$0.unlimited }
+            ?? quotas.first { !$0.unlimited }
     }
 }
 

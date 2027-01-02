@@ -12,6 +12,18 @@ struct MenuBarView: View {
 
             antigravityCard
 
+            if monitor.showCodexProvider {
+                codexCard
+            }
+
+            if monitor.showOllamaProvider {
+                ollamaCard
+            }
+
+            if monitor.showCopilotProvider {
+                copilotCard
+            }
+
             footer
         }
         .padding(14)
@@ -37,6 +49,24 @@ struct MenuBarView: View {
                     .foregroundStyle(.secondary)
                     .monospacedDigit()
             }
+
+            Menu {
+                ForEach(ProviderID.allCases.filter(\.isOptional)) { provider in
+                    Toggle(
+                        providerLabel(for: provider),
+                        isOn: Binding(
+                            get: { monitor.isProviderEnabled(provider) },
+                            set: { monitor.setProviderEnabled(provider, $0) }
+                        )
+                    )
+                }
+            } label: {
+                Image(systemName: "plus.circle")
+                    .font(.caption)
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .help("Ativar provedores opcionais (Codex CLI, Ollama, Copilot)")
 
             Button {
                 monitor.refresh(forceQuota: true)
@@ -450,6 +480,174 @@ struct MenuBarView: View {
             .font(.caption)
             .foregroundStyle(.secondary)
             .keyboardShortcut("q")
+        }
+    }
+
+    // MARK: - Optional Provider Cards
+
+    private func providerLabel(for id: ProviderID) -> String {
+        switch id {
+        case .codex:
+            return monitor.codex.isDetected ? "\(id.displayName) (detectado)" : id.displayName
+        case .ollama:
+            return monitor.ollama.isBinaryInstalled ? "\(id.displayName) (detectado)" : id.displayName
+        case .copilot:
+            return monitor.copilot.isCLIAvailable ? "\(id.displayName) (gh disponível)" : id.displayName
+        default:
+            return id.displayName
+        }
+    }
+
+    private var codexCard: some View {
+        let snap = monitor.codex
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Codex CLI")
+                        .font(.subheadline.weight(.semibold))
+                    Text(snap.isDetected ? "Logs locais · ~/.codex/sessions" : "Não detectado nesta máquina")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                if let ctx = snap.lastModelContextWindow {
+                    Text("ctx \(UsageFormatting.compactTokens(ctx))")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                        .monospacedDigit()
+                }
+            }
+
+            if let primary = snap.primaryLimit {
+                quotaBarRow(title: "Codex · \(primary.label)", fraction: primary.usedFraction, percent: primary.usedPercentInt, resetAt: primary.resetAt)
+            }
+            if let secondary = snap.secondaryLimit {
+                quotaBarRow(title: "Codex · \(secondary.label)", fraction: secondary.usedFraction, percent: secondary.usedPercentInt, resetAt: secondary.resetAt)
+            }
+
+            if snap.filesScanned > 0 {
+                HStack(spacing: 12) {
+                    metricCell(title: "5 horas", value: UsageFormatting.compactTokens(snap.fiveHourTokens.billableActive), sub: "tokens")
+                    metricCell(title: "Hoje", value: UsageFormatting.compactTokens(snap.todayTokens.billableActive), sub: "tokens")
+                    metricCell(title: "7 dias", value: UsageFormatting.compactTokens(snap.weekTokens.billableActive), sub: "tokens")
+                }
+            } else {
+                Text(snap.errorMessage ?? "Nenhuma sessão `.jsonl` encontrada nos últimos 8 dias.")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 10).fill(.quaternary.opacity(0.45)))
+    }
+
+    private var ollamaCard: some View {
+        let snap = monitor.ollama
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Llama (Ollama)")
+                        .font(.subheadline.weight(.semibold))
+                    Text(snap.isServerOnline ? "Servidor local ativo · sem quota" : (snap.isBinaryInstalled ? "Instalado · servidor desligado" : "Não encontrado"))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Circle()
+                    .fill(snap.isServerOnline ? Color.green : Color.secondary.opacity(0.45))
+                    .frame(width: 7, height: 7)
+            }
+
+            if snap.isServerOnline {
+                if !snap.runningModels.isEmpty {
+                    let loaded = snap.runningModels.map { String(format: "%@ (%.1f GB)", $0.name, $0.sizeGB) }.joined(separator: " · ")
+                    Text("Em memória: \(loaded)")
+                        .font(.caption2)
+                        .foregroundStyle(.primary)
+                        .lineLimit(2)
+                } else {
+                    Text("\(snap.installedModels.count) modelo(s) instalado(s) · nenhum carregado agora")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                }
+
+                if snap.promptTokensTotal != nil || snap.completionTokensTotal != nil || snap.requestsRunning != nil {
+                    HStack(spacing: 12) {
+                        metricCell(title: "Prompt", value: snap.promptTokensTotal.map(UsageFormatting.compactTokens) ?? "—", sub: "acumulado")
+                        metricCell(title: "Saída", value: snap.completionTokensTotal.map(UsageFormatting.compactTokens) ?? "—", sub: "acumulado")
+                        metricCell(title: "Ativas", value: snap.requestsRunning.map(String.init) ?? "—", sub: "req.")
+                    }
+                }
+            } else if let err = snap.errorMessage {
+                Text(err)
+                    .font(.caption2)
+                    .foregroundStyle(.orange)
+            }
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 10).fill(.quaternary.opacity(0.45)))
+    }
+
+    private var copilotCard: some View {
+        let snap = monitor.copilot
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("GitHub Copilot")
+                        .font(.subheadline.weight(.semibold))
+                    Text(snap.plan.map { "Plano \($0) · gh api" } ?? "Quota mensal · gh api")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+            }
+
+            if !snap.quotas.isEmpty {
+                ForEach(snap.quotas) { q in
+                    if q.unlimited {
+                        HStack {
+                            Text(q.displayName)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Text("Ilimitado")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                        }
+                    } else {
+                        quotaBarRow(title: q.displayName, fraction: q.usedFraction, percent: q.usedPercentInt, resetAt: q.resetAt)
+                    }
+                }
+            } else {
+                Text(snap.errorMessage ?? "Aguardando consulta via `gh api copilot_internal/user`.")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 10).fill(.quaternary.opacity(0.45)))
+    }
+
+    private func quotaBarRow(title: String, fraction: Double, percent: Int, resetAt: Date?) -> some View {
+        let color = severityColor(for: fraction)
+        return VStack(alignment: .leading, spacing: 3) {
+            HStack {
+                Text(title)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Text("\(percent)%")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(color)
+                    .monospacedDigit()
+                if let resetAt {
+                    Text("· \(UsageFormatting.countdown(until: resetAt))")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                        .monospacedDigit()
+                }
+            }
+            UsageProgressBar(fraction: fraction, color: color)
         }
     }
 

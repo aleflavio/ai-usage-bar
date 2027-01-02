@@ -7,6 +7,9 @@ final class UsageMonitor: ObservableObject {
     @Published var claudeOAuth: ClaudeOAuthSnapshot?
     @Published var claudeOAuthError: String?
     @Published var antigravity: AntigravityUsageSnapshot = AntigravityUsageSnapshot()
+    @Published var codex: CodexUsageSnapshot = CodexUsageSnapshot()
+    @Published var ollama: OllamaUsageSnapshot = OllamaUsageSnapshot()
+    @Published var copilot: CopilotUsageSnapshot = CopilotUsageSnapshot()
     @Published var isRefreshing = false
     @Published var lastUpdated: Date?
 
@@ -14,6 +17,9 @@ final class UsageMonitor: ObservableObject {
     @AppStorage("claudeCustomCostLimit5h") var claudeCustomCostLimit5h: Double = 18.0
     @AppStorage("refreshIntervalSeconds") var refreshIntervalSeconds: Int = 60
     @AppStorage("menuBarDisplayMode") var menuBarDisplayModeRaw: String = MenuBarDisplayMode.percent.rawValue
+    @AppStorage("showCodexProvider") var showCodexProvider: Bool = false
+    @AppStorage("showOllamaProvider") var showOllamaProvider: Bool = false
+    @AppStorage("showCopilotProvider") var showCopilotProvider: Bool = false
 
     private var timer: Timer?
     private let remoteMinInterval: TimeInterval = 300 // 5 min entre chamadas ao OAuth do Claude e `agy /usage`
@@ -65,17 +71,49 @@ final class UsageMonitor: ObservableObject {
         if menuBarDisplayMode == .iconOnly {
             return ""
         }
-        let cPart = "C \(claudeUsedPercent)%"
+        var parts: [String] = ["C \(claudeUsedPercent)%"]
         if let g = geminiUsedPercent {
-            return "\(cPart) · G \(g)%"
+            parts.append("G \(g)%")
+        } else {
+            parts.append("G —")
         }
-        return "\(cPart) · G —"
+        if showCodexProvider, let x = codex.primaryLimit?.usedPercentInt {
+            parts.append("X \(x)%")
+        }
+        if showCopilotProvider, let cp = copilot.primaryQuota?.usedPercentInt {
+            parts.append("CP \(cp)%")
+        }
+        return parts.joined(separator: " · ")
     }
 
     var highestSeverityFraction: Double {
         let c = claudeFiveHourFraction
         let g = antigravity.geminiFiveHourBucket?.usedFraction ?? 0
-        return max(c, g)
+        let x = showCodexProvider ? (codex.primaryLimit?.usedFraction ?? 0) : 0
+        let cp = showCopilotProvider ? (copilot.primaryQuota?.usedFraction ?? 0) : 0
+        return max(c, g, x, cp)
+    }
+
+    func isProviderEnabled(_ id: ProviderID) -> Bool {
+        switch id {
+        case .claude, .antigravity: return true
+        case .codex: return showCodexProvider
+        case .ollama: return showOllamaProvider
+        case .copilot: return showCopilotProvider
+        }
+    }
+
+    func setProviderEnabled(_ id: ProviderID, _ enabled: Bool) {
+        switch id {
+        case .claude, .antigravity: return
+        case .codex: showCodexProvider = enabled
+        case .ollama: showOllamaProvider = enabled
+        case .copilot: showCopilotProvider = enabled
+        }
+        objectWillChange.send()
+        if enabled {
+            refresh(forceQuota: true)
+        }
     }
 
     func start() {
@@ -118,6 +156,23 @@ final class UsageMonitor: ObservableObject {
         let currentAntigravity = antigravity
         let currentClaudeOAuth = claudeOAuth
         let currentClaudeOAuthError = claudeOAuthError
+        let currentCodex = codex
+        let currentOllama = ollama
+        let currentCopilot = copilot
+        let fetchCodex = showCodexProvider
+        let fetchOllama = showOllamaProvider
+        let fetchCopilot = showCopilotProvider
+
+        let shouldFetchCopilotQuota: Bool
+        if !fetchCopilot {
+            shouldFetchCopilotQuota = false
+        } else if forceQuota {
+            shouldFetchCopilotQuota = true
+        } else if let last = currentCopilot.fetchedAt {
+            shouldFetchCopilotQuota = Date().timeIntervalSince(last) >= remoteMinInterval
+        } else {
+            shouldFetchCopilotQuota = true
+        }
 
         Task.detached(priority: .utility) { [weak self] in
             let now = Date()
@@ -156,6 +211,35 @@ final class UsageMonitor: ObservableObject {
                 }
             }
 
+            let nextCodex: CodexUsageSnapshot
+            if fetchCodex {
+                nextCodex = CodexUsageParser.parse(now: now)
+            } else {
+                var snap = currentCodex
+                snap.isDetected = CodexUsageParser.isInstalled
+                nextCodex = snap
+            }
+
+            let nextOllama: OllamaUsageSnapshot
+            if fetchOllama {
+                nextOllama = await OllamaUsageClient.fetchStatus(now: now)
+            } else {
+                var snap = currentOllama
+                snap.isBinaryInstalled = OllamaUsageClient.isBinaryInstalled
+                nextOllama = snap
+            }
+
+            let nextCopilot: CopilotUsageSnapshot
+            if shouldFetchCopilotQuota {
+                nextCopilot = CopilotUsageClient.fetchUsage(timeoutSeconds: 10, now: now)
+            } else if fetchCopilot {
+                nextCopilot = currentCopilot
+            } else {
+                var snap = currentCopilot
+                snap.isCLIAvailable = CopilotUsageClient.isCLIAvailable
+                nextCopilot = snap
+            }
+
             let finalAG = agSnapshot
             let finalOAuth = nextClaudeOAuth
             let finalOAuthError = nextClaudeOAuthError
@@ -164,6 +248,9 @@ final class UsageMonitor: ObservableObject {
                 claudeOAuth: finalOAuth,
                 claudeOAuthError: finalOAuthError,
                 antigravity: finalAG,
+                codex: nextCodex,
+                ollama: nextOllama,
+                copilot: nextCopilot,
                 updatedAt: now
             )
         }
@@ -174,12 +261,18 @@ final class UsageMonitor: ObservableObject {
         claudeOAuth: ClaudeOAuthSnapshot?,
         claudeOAuthError: String?,
         antigravity: AntigravityUsageSnapshot,
+        codex: CodexUsageSnapshot,
+        ollama: OllamaUsageSnapshot,
+        copilot: CopilotUsageSnapshot,
         updatedAt: Date
     ) {
         self.claude = claude
         self.claudeOAuth = claudeOAuth
         self.claudeOAuthError = claudeOAuthError
         self.antigravity = antigravity
+        self.codex = codex
+        self.ollama = ollama
+        self.copilot = copilot
         self.lastUpdated = updatedAt
         self.isRefreshing = false
     }

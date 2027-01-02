@@ -20,6 +20,10 @@ App nativo de barra de menus para macOS que acompanha em tempo real o uso de **C
 - **Antigravity / Gemini:**
   - **Quota oficial:** barras de **5 horas** e **semanal** do Gemini (e modelos de terceiros via Antigravity quando houver uso) com contagem regressiva até o reset.
   - **Tokens locais:** contagem de tokens em 5h, hoje, 7 dias e top modelos.
+- **Provedores opcionais** (ativáveis pelo menu `+` no topo do popover):
+  - **Codex CLI (OpenAI):** lê logs locais em `~/.codex/sessions/**/*.jsonl` (tokens 5h/hoje/7d, contexto do modelo e `rate_limits` quando presentes).
+  - **Llama (Ollama local):** consulta `http://127.0.0.1:11434` (`/api/tags`, `/api/ps` e `/metrics` Prometheus) sem quota de nuvem.
+  - **GitHub Copilot:** consulta quota mensal via `gh api copilot_internal/user` (plano, *premium requests* e data de reset).
 
 ## Como os dados são lidos
 | Fonte | O que é usado | Cache / Frequência |
@@ -28,10 +32,14 @@ App nativo de barra de menus para macOS que acompanha em tempo real o uso de **C
 | **Claude logs locais** | Apenas `timestamp`, `model` e `usage` de `~/.claude/projects/**/*.jsonl` (deduplicados por `requestId` + `message.id`) | 30s / 1m / 5m (configurável) |
 | **Antigravity quota** | `agy -p "/usage" --output-format json` | 5 min (ou imediato no botão Atualizar) |
 | **Antigravity logs locais** | Apenas `created_at`, `model` e contadores de tokens de `~/.gemini/{antigravity-cli,antigravity,antigravity-ide}/brain/*/.system_generated/logs/transcript.jsonl` | 30s / 1m / 5m (configurável) |
+| **Codex CLI (opcional)** | Apenas eventos `token_count` (`total_token_usage`, `model_context_window` e `rate_limits`) de `~/.codex/sessions/**/*.jsonl` | 30s / 1m / 5m (configurável) |
+| **Llama / Ollama (opcional)** | `GET http://127.0.0.1:11434/api/tags`, `/api/ps` e `/metrics` (Prometheus) | 30s / 1m / 5m (configurável) |
+| **GitHub Copilot (opcional)** | `gh api copilot_internal/user` (plano, *premium requests* e data de reset) | 5 min (ou imediato no botão Atualizar) |
 
 ## Privacidade e segurança
 - O token OAuth do Claude é lido do Keychain **apenas em memória** para consultar o endpoint de uso; nunca é gravado em disco, cacheado em arquivo ou impresso em log.
-- O app não lê `.env`, `oauth_creds.json`, `google_accounts.json` nem o texto de prompts ou respostas.
+- O app não lê `.env`, `oauth_creds.json`, `google_accounts.json`, `~/.codex/auth.json` nem o texto de prompts ou respostas.
+- No Copilot, a autenticação é delegada ao CLI `gh` já configurado pelo usuário — o app não lê nem grava tokens do GitHub.
 - Não envia telemetria nem usa servidores de terceiros.
 
 ## Requisitos
@@ -39,6 +47,10 @@ App nativo de barra de menus para macOS que acompanha em tempo real o uso de **C
 - **Swift 5.10+** (Command Line Tools do Xcode)
 - Para **Claude OAuth:** ter feito login no Claude Code no macOS (entrada `Claude Code-credentials` no Keychain). Sem isso, o app ainda funciona usando o modo local.
 - Para **Antigravity / Gemini:** ter o CLI `agy` instalado e autenticado (procurado em `~/.local/bin/agy`, `/opt/homebrew/bin/agy` ou `/usr/local/bin/agy`).
+- **Opcionais:**
+  - **Codex CLI:** ter sessões em `~/.codex/sessions/**/*.jsonl`.
+  - **Llama (Ollama):** daemon rodando em `http://127.0.0.1:11434`.
+  - **GitHub Copilot:** CLI `gh` instalado e autenticado com acesso ao endpoint `copilot_internal/user`.
 
 ## Compilar, testar e instalar
 ```bash
@@ -64,6 +76,16 @@ open ~/Applications/AIUsageBar.app
 - **Preços de referência estáticos:** o cálculo de custo equivalente em USD usa tabelas aproximadas por família de modelo (`Opus`, `Sonnet`, `Haiku`).
 - **Janela de leitura local:** para manter o consumo de CPU baixo, os parsers ignoram arquivos JSONL modificados há mais de 8 dias.
 - **Apenas em português (BR):** a interface atualmente está em pt-BR.
+- **Provedores opcionais:**
+  - **Codex CLI** e **Llama (Ollama)** foram validados em uso real e funcionam conforme descrito. No Codex, `rate_limits` pode vir `null` dependendo da versão/plano (nesse caso aparecem só os tokens locais). No Ollama, não há quota de nuvem — o card exibe status do servidor, modelos em memória e métricas Prometheus quando disponíveis.
+  - **GitHub Copilot** usa o endpoint interno não documentado `copilot_internal/user` via `gh api` (sujeito a mudanças, como o OAuth da Anthropic) e ainda não foi validado ao vivo neste repositório. Para testar manualmente:
+    ```bash
+    gh auth status
+    gh api copilot_internal/user \
+      -H "Editor-Version: vscode/1.99.0" \
+      -H "Editor-Plugin-Version: copilot/1.250.0" \
+      -H "User-Agent: GithubCopilot/1.250.0"
+    ```
 
 ## Créditos e inspiração
 - Inspirado no [Claude-Code-Usage-Monitor](https://github.com/Maciek-roboblog/Claude-Code-Usage-Monitor) para a lógica de blocos de 5h, deduplicação de streaming e limites de referência.

@@ -155,6 +155,69 @@ enum SelfTest {
             return fail("esperava 2 modelos em 7d do Antigravity, obteve \(localAG.models7d.count)")
         }
 
+        // 4. Teste parser Codex CLI (deltas cumulativos + rate_limits)
+        let codexDir = tempRoot.appendingPathComponent("codex/2026/12/29", isDirectory: true)
+        try? fm.createDirectory(at: codexDir, withIntermediateDirectories: true)
+        let codexLines = [
+            #"{"timestamp":"2026-12-29T18:00:00Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":1000,"output_tokens":200,"cached_input_tokens":50},"model_context_window":258400},"rate_limits":{"primary":{"used_percent":24.5,"window_minutes":300,"resets_at":"2026-12-29T23:00:00Z"},"secondary":{"used_percent":40.0,"window_minutes":10080,"resets_at":"2027-01-04T00:00:00Z"}}}}"#,
+            #"{"timestamp":"2026-12-29T19:00:00Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":2500,"output_tokens":500,"cached_input_tokens":150},"model_context_window":258400},"rate_limits":{"primary":{"used_percent":32.0,"window_minutes":300,"resets_at":"2026-12-29T23:00:00Z"}}}}"#
+        ].joined(separator: "\n")
+        try? codexLines.write(to: codexDir.appendingPathComponent("rollout-test.jsonl"), atomically: true, encoding: .utf8)
+
+        let codexSnap = CodexUsageParser.parse(sessionsDirectory: tempRoot.appendingPathComponent("codex"), now: now)
+        guard codexSnap.filesScanned == 1 else {
+            return fail("esperava 1 arquivo do Codex, obteve \(codexSnap.filesScanned)")
+        }
+        guard codexSnap.fiveHourTokens.billableActive == 3000 else {
+            return fail("esperava 3000 tokens in+out acumulados no Codex, obteve \(codexSnap.fiveHourTokens.billableActive)")
+        }
+        guard codexSnap.primaryLimit?.usedPercentInt == 32 else {
+            return fail("esperava 32% no primaryLimit do Codex, obteve \(codexSnap.primaryLimit?.usedPercentInt ?? -1)")
+        }
+        guard codexSnap.secondaryLimit?.usedPercentInt == 40 else {
+            return fail("esperava 40% no secondaryLimit do Codex, obteve \(codexSnap.secondaryLimit?.usedPercentInt ?? -1)")
+        }
+
+        // 5. Teste parsers do Ollama (tags, ps, Prometheus metrics)
+        let tagsData = #"{"models":[{"name":"llama3.2:latest"},{"name":"qwen2.5-coder:7b"}]}"#.data(using: .utf8)!
+        let psData = #"{"models":[{"name":"llama3.2:latest","size":2147483648,"size_vram":2147483648,"expires_at":"2026-12-29T20:10:00Z"}]}"#.data(using: .utf8)!
+        let promText = """
+        # HELP ollama_prompt_tokens_total Total prompt tokens
+        ollama_prompt_tokens_total 1200
+        ollama_completion_tokens_total 450
+        ollama_requests_running 1
+        """
+        guard OllamaUsageClient.parseTagsJSON(tagsData).count == 2 else {
+            return fail("esperava 2 modelos em Ollama /api/tags")
+        }
+        let running = OllamaUsageClient.parsePSJSON(psData)
+        guard running.count == 1, abs(running[0].sizeGB - 2.0) < 0.05 else {
+            return fail("esperava 1 modelo de ~2.0 GB em Ollama /api/ps")
+        }
+        let metrics = OllamaUsageClient.parsePrometheusMetrics(promText)
+        guard metrics.promptTokens == 1200, metrics.completionTokens == 450, metrics.requestsRunning == 1 else {
+            return fail("falhou parse Prometheus do Ollama")
+        }
+
+        // 6. Teste parser JSON do GitHub Copilot
+        let copilotJSON = #"""
+        {
+          "copilot_plan": "individual_pro",
+          "quota_reset_date": "2027-02-01",
+          "quota_snapshots": {
+            "premium_interactions": {"entitlement": 300, "remaining": 210, "percent_remaining": 70.0, "unlimited": false},
+            "chat": {"unlimited": true}
+          }
+        }
+        """#.data(using: .utf8)!
+        let copilotSnap = CopilotUsageClient.parseUserJSON(copilotJSON, fetchedAt: now)
+        guard copilotSnap.errorMessage == nil, copilotSnap.primaryQuota?.usedPercentInt == 30 else {
+            return fail("esperava 30% usado em premium_interactions do Copilot, obteve \(copilotSnap.primaryQuota?.usedPercentInt ?? -1)")
+        }
+        guard copilotSnap.quotas.first(where: { $0.id == "chat" })?.unlimited == true else {
+            return fail("esperava chat ilimitado no Copilot")
+        }
+
         print("SELFTEST OK")
         return true
     }
